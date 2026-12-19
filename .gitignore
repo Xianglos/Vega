@@ -221,3 +221,22 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Vega project-specific
+# Local runtime configuration may contain database credentials.
+/config/vega.json
+.env.*
+!.env.example
+
+# Downloaded dependencies and generated release artifacts.
+/wheelhouse/
+/scripts/release-output/
+/.vega-*-staging/
+
+# Excel lock files and common OS metadata.
+~$*.xls*
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Note: addin/Vega.xlam is a prebuilt release input and is intentionally tracked.
