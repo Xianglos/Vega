@@ -28,13 +28,13 @@ Vega 是一个 Excel 加载项，用来把当前工作表里的数据表块与 M
 
 ## 使用已构建的发行包
 
-如果拿到的是维护者生成的 `vega-<版本>-win-<架构>.zip` 用户发行包，**不需要安装 Python、安装 pip 或执行任何构建步骤**。把 ZIP 整个解压到固定目录，关闭所有 Excel 窗口，在该目录打开 PowerShell 执行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1`，再按包内 `README.md` 填写 `config\vega.json` 即可。安装器会部署随包附带的 `Vega.xlam`、`xlwings.xlam` 并配置便携 Python 运行时。
+如果拿到的是维护者生成的 `vega-<版本>-win-<架构>.zip` 用户发行包，**不需要安装 Python、安装 pip 或执行任何构建步骤**。把 ZIP 整个解压到固定目录，关闭所有 Excel 窗口，在该目录打开 PowerShell 执行 `powershell -ExecutionPolicy Bypass -File .\install.ps1`，再按包内 `README.md` 填写 `config\vega.json` 即可。安装器会部署随包附带的 `Vega.xlam`、`xlwings.xlam` 并配置便携 Python 运行时。
 
-本文下面的“首次安装”和“生成 Vega 加载项”面向源码开发环境。维护者从已构建的加载项制作发行包的说明见[打包用户发行版](docs/打包发行版.md)，入口是 `scripts\package-release.ps1`。
+本文下面的“首次安装”和“生成 Vega 加载项”面向源码开发环境。维护者从已构建的加载项制作发行包的说明见[打包用户发行版](docs/打包发行版.md)，入口脚本是 [scripts/package-release.ps1](scripts/package-release.ps1)，使用 `powershell -ExecutionPolicy Bypass -File .\scripts\package-release.ps1` 运行。
 
 ## 首次安装
 
-以下命令都在源码项目文件夹中打开 PowerShell 后执行，面向源码检出和维护者。如果你使用的是上一节的用户发行包，请按包内说明和根目录的 `install.ps1` 安装，不需要执行这些步骤。
+以下命令都在源码项目文件夹中打开 PowerShell 后执行，面向源码检出和维护者。如果你使用的是上一节的用户发行包，请按包内说明在发行包根目录执行 `powershell -ExecutionPolicy Bypass -File .\install.ps1` 安装，不需要执行这些步骤。
 
 ### 1. 准备运行环境
 
