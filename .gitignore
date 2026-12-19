@@ -232,11 +232,10 @@ __marimo__/
 /wheelhouse/
 /scripts/release-output/
 /.vega-*-staging/
+/addin/Vega.xlam
 
 # Excel lock files and common OS metadata.
 ~$*.xls*
 .DS_Store
 Thumbs.db
 Desktop.ini
-
-# Note: addin/Vega.xlam is a prebuilt release input and is intentionally tracked.

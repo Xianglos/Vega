@@ -23,6 +23,18 @@
       "pool_pre_ping": true,
       "pool_recycle": 1800,
       "echo": false
+    },
+    "reporting": {
+      "driver": "mysql+pymysql",
+      "host": "127.0.0.1",
+      "port": 3306,
+      "database": "reporting_database",
+      "user": "your_user",
+      "password": "${VEGA_REPORTING_PASSWORD}",
+      "charset": "utf8mb4",
+      "pool_pre_ping": true,
+      "pool_recycle": 1800,
+      "echo": false
     }
   }
 }

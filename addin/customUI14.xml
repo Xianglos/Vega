@@ -4,17 +4,19 @@
     <tabs>
       <tab id="vegaRibbonTab" label="Vega">
         <group id="vegaOperationsGroup" label="Database">
-          <dropDown
-            id="vegaDataSourceDropDown"
-            label="Data Source"
-            sizeString="WWWWWWWWWWWWWWWWWWWW"
-            getItemCount="VegaGetDataSourceCount"
-            getItemID="VegaGetDataSourceID"
-            getItemLabel="VegaGetDataSourceLabel"
-            getSelectedItemIndex="VegaGetSelectedDataSourceIndex"
-            onAction="VegaSelectDataSource"
-            screentip="Switch data source"
-            supertip="Choose the named connection used by Fetch, Insert, InsertAll and Delete. Table rules with an explicit connection keep that connection." />
+          <box id="vegaDataSourceBox" boxStyle="vertical">
+            <labelControl id="vegaDataSourceLabel" label="Data Source" />
+            <dropDown
+              id="vegaDataSourceDropDown"
+              sizeString="Data Source"
+              getItemCount="VegaGetDataSourceCount"
+              getItemID="VegaGetDataSourceID"
+              getItemLabel="VegaGetDataSourceLabel"
+              getSelectedItemIndex="VegaGetSelectedDataSourceIndex"
+              onAction="VegaSelectDataSource"
+              screentip="Switch data source"
+              supertip="Choose the named connection used by Fetch, Insert, InsertAll and Delete. Table rules with an explicit connection keep that connection." />
+          </box>
           <button
             id="vegaFetchButton"
             label="Fetch"

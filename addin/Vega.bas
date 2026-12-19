@@ -142,12 +142,12 @@ Public Sub VegaRibbonOnLoad(ribbon As Object)
     ribbon.Invalidate
 End Sub
 
-Public Sub VegaGetDataSourceCount(control As Object, ByRef returnedVal As Integer)
+Public Sub VegaGetDataSourceCount(control As Object, ByRef returnedVal As Variant)
     EnsureDataSourceState
-    returnedVal = CInt(mSourceCount)
+    returnedVal = mSourceCount
 End Sub
 
-Public Sub VegaGetDataSourceLabel(control As Object, index As Integer, ByRef returnedVal As String)
+Public Sub VegaGetDataSourceLabel(control As Object, index As Integer, ByRef returnedVal As Variant)
     EnsureDataSourceState
     If index >= 0 And index < mSourceCount Then
         returnedVal = mSourceNames(index)
@@ -156,14 +156,14 @@ Public Sub VegaGetDataSourceLabel(control As Object, index As Integer, ByRef ret
     End If
 End Sub
 
-Public Sub VegaGetDataSourceID(control As Object, index As Integer, ByRef returnedVal As String)
+Public Sub VegaGetDataSourceID(control As Object, index As Integer, ByRef returnedVal As Variant)
     returnedVal = "VegaSource" & CStr(index)
 End Sub
 
-Public Sub VegaGetSelectedDataSourceIndex(control As Object, ByRef returnedVal As Integer)
+Public Sub VegaGetSelectedDataSourceIndex(control As Object, ByRef returnedVal As Variant)
     EnsureDataSourceState
     If mSourceCount > 0 And mSelectedSourceIndex >= 0 And mSelectedSourceIndex < mSourceCount Then
-        returnedVal = CInt(mSelectedSourceIndex)
+        returnedVal = mSelectedSourceIndex
     Else
         returnedVal = -1
     End If
