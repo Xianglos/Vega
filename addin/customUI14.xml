@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui" onLoad="VegaRibbonOnLoad">
+  <ribbon>
+    <tabs>
+      <tab id="vegaRibbonTab" label="Vega">
+        <group id="vegaOperationsGroup" label="Database">
+          <dropDown
+            id="vegaDataSourceDropDown"
+            label="Data Source"
+            sizeString="WWWWWWWWWWWWWWWWWWWW"
+            getItemCount="VegaGetDataSourceCount"
+            getItemID="VegaGetDataSourceID"
+            getItemLabel="VegaGetDataSourceLabel"
+            getSelectedItemIndex="VegaGetSelectedDataSourceIndex"
+            onAction="VegaSelectDataSource"
+            screentip="Switch data source"
+            supertip="Choose the named connection used by Fetch, Insert, InsertAll and Delete. Table rules with an explicit connection keep that connection." />
+          <button
+            id="vegaFetchButton"
+            label="Fetch"
+            size="large"
+            imageMso="RefreshAll"
+            onAction="VegaFetch"
+            screentip="Fetch database rows"
+            supertip="Query the database for the selected Table ID and insert the result rows directly below the Comment header. Existing data rows are preserved." />
+          <button
+            id="vegaInsertButton"
+            label="Insert"
+            size="large"
+            imageMso="TableInsertRowsBelow"
+            onAction="VegaInsert"
+            screentip="Append worksheet rows"
+            supertip="Append the selected block's data rows to the database. Each row is inserted and committed in its own transaction." />
+          <button
+            id="vegaInsertAllButton"
+            label="InsertAll"
+            size="large"
+            imageMso="TableInsert"
+            onAction="VegaInsertAll"
+            screentip="Replace every table in this worksheet"
+            supertip="WARNING: For every data table in the active worksheet, fully delete all existing database rows and then insert the worksheet rows. A single confirmation is required first." />
+          <button
+            id="vegaDeleteButton"
+            label="Delete"
+            size="large"
+            imageMso="Delete"
+            onAction="VegaDelete"
+            screentip="Delete matching database rows"
+            supertip="Delete database records that match the configured and worksheet-derived conditions for the selected Table ID. An unconditional table delete is never available here." />
+        </group>
+      </tab>
+    </tabs>
+  </ribbon>
+</customUI>

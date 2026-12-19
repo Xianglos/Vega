@@ -1,0 +1,28 @@
+{
+  "app": {
+    "max_fetch_rows": 5000,
+    "style": {
+      "enabled": true,
+      "label_background": "#D9D9D9",
+      "column_id_background": "#DDEBF7",
+      "comment_background": "#E2EFDA",
+      "table_id_font_color": "#0000FF",
+      "table_comment_font_color": "#0000FF",
+      "border": true
+    }
+  },
+  "connections": {
+    "main": {
+      "driver": "mysql+pymysql",
+      "host": "127.0.0.1",
+      "port": 3306,
+      "database": "your_database",
+      "user": "your_user",
+      "password": "${VEGA_DB_PASSWORD}",
+      "charset": "utf8mb4",
+      "pool_pre_ping": true,
+      "pool_recycle": 1800,
+      "echo": false
+    }
+  }
+}
