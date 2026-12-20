@@ -25,12 +25,6 @@ def run_fetch(context: "OperationContext") -> OperationResult:
         column.comment is None for column in output_columns
     )
     filters = prepare_filters(table, table.fetch.filters)
-    app_limit = context.config.app.max_fetch_rows
-    limit = (
-        min(app_limit, table.fetch.limit)
-        if table.fetch.limit is not None
-        else app_limit
-    )
 
     # Both reads finish before apply_fetch performs its first worksheet write.
     rows = context.database.fetch_rows(
@@ -38,7 +32,6 @@ def run_fetch(context: "OperationContext") -> OperationResult:
         output_columns,
         filters,
         table.fetch.order_by,
-        limit,
     )
     metadata: "TableMetadata | None" = None
     if metadata_needed:

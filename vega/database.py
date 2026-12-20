@@ -377,17 +377,12 @@ class DatabaseService:
         columns: Sequence[ColumnDefinition],
         filters: Sequence[SqlFilter],
         order_by: Sequence[OrderBy],
-        limit: int,
     ) -> list[list[Any]]:
         """Run the configured SELECT and return rows as lists in output-column order."""
         engine = self._engine_for(table)
         if not columns:
             raise DatabaseError(
                 f'Fetch for table ID "{table.id}" has no output columns.'
-            )
-        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
-            raise DatabaseError(
-                f'Fetch for table ID "{table.id}" has an invalid row limit.'
             )
 
         select_parts = [
@@ -411,9 +406,6 @@ class DatabaseService:
                 for term in order_by
             ]
             sql += " ORDER BY " + ", ".join(order_parts)
-        # limit has already been validated as a non-negative integer; no cell
-        # value is ever interpolated as SQL text.
-        sql += f" LIMIT {limit}"
 
         try:
             with engine.connect() as connection:

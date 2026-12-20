@@ -78,13 +78,10 @@ Vega 的运行配置放在项目中的 `config\vega.json`。如果该文件还�
 setx VEGA_DB_PASSWORD "你的数据库密码"
 ```
 
-一个只包含运行选项和数据库连接的配置如下：
+一个只包含数据库连接的配置如下：
 
 ```json
 {
-  "app": {
-    "max_fetch_rows": 5000
-  },
   "connections": {
     "main": {
       "driver": "mysql+pymysql",
@@ -135,7 +132,7 @@ setx VEGA_DB_PASSWORD "你的数据库密码"
 - `password` 可以写成 `${环境变量名}`，由 Vega 在运行时读取；
 - `charset` 必须保持为 `utf8mb4`，这样中文、日文和其他 Unicode 字符不会乱码。
 
-`config\vega.example.json` 还展示了连接池、取数上限和 Fetch 配色。若不需要 Fetch 应用表头配色和边框等主要样式，可以把 `app.style.enabled` 设为 `false`。
+`config\vega.example.json` 还展示了连接池和 Fetch 配色。若不需要 Fetch 应用表头配色和边框等主要样式，可以把 `app.style.enabled` 设为 `false`。
 
 ### 切换数据源
 
@@ -172,8 +169,7 @@ Excel 的 B 列填写的是**表 ID**。没有额外的表级规则时，表 ID 
         ],
         "order_by": [
           {"field": "order_no", "direction": "asc"}
-        ],
-        "limit": 1000
+        ]
       },
       "delete_condition": [
         {"source": "sheet", "column_id": "order_no"}
@@ -185,7 +181,7 @@ Excel 的 B 列填写的是**表 ID**。没有额外的表级规则时，表 ID 
 
 - `connection` 指定该表固定使用的数据库连接（它优先于工具栏的 **Data Source** 下拉框），`table` 指定物理表名，也可以写成 `schema.table`。
 - `table_comment` 可以覆盖 Fetch 时显示的表注释。
-- `fetch` 可以省略；省略时查询并输出数据库中的全部字段。`fetch.columns` 只用于选择 Fetch 输出哪些数据库字段及其顺序，并不是字段定义；`where` 是查询条件列表，多个条件用 AND 连接，支持 `=`、`!=`、`<`、`<=`、`>`、`>=`、`like`、`not_like`、`in`、`not_in`、`is_null`、`is_not_null`；`order_by` 控制排序；`limit` 控制本次最多返回的行数，实际取数是它与 `app.max_fetch_rows` 中较小的那个，后者默认 10000。
+- `fetch` 可以省略；省略时查询并输出数据库中的全部字段。`fetch.columns` 只用于选择 Fetch 输出哪些数据库字段及其顺序，并不是字段定义；`where` 是查询条件列表，多个条件用 AND 连接，支持 `=`、`!=`、`<`、`<=`、`>`、`>=`、`like`、`not_like`、`in`、`not_in`、`is_null`、`is_not_null`；`order_by` 控制排序；Fetch 不设置行数上限，返回查询匹配的全部行。
 - `delete_condition` 是一个条件列表，各条件用 AND 连接。**来自工作表**的 `{"source": "sheet", "column_id": "order_no"}` 会取当前表格块活动数据区中这一列的全部非空值，去重后删除数据库中该字段等于其中任一值的记录；每个活动数据行在该列都必须有值，一张表最多配置一个这种条件。**固定条件** `{"source": "fixed", "field": "status", "value": "closed"}` 删除所有满足固定条件的记录，还可以加 `type` 指定比较时使用的类型。固定条件范围可能很大，请谨慎使用。
 - 没有配置 `delete_condition` 的表会拒绝 Delete，绝不会无条件清空整表。例如，要删除 Excel 中列出的订单，并且只删除状态为 `closed` 的记录，可以同时配置工作表条件和上面的固定条件。
 
@@ -205,7 +201,7 @@ Excel 的 B 列填写的是**表 ID**。没有额外的表级规则时，表 ID 
 
 - 只读取数据库，不会修改数据库或工作簿中的其他表格块。
 - 先刷新表注释、`ColumnID` 行和 `Comment` 行，然后把本次查询结果写在 `Comment` 行正下方。
-- 默认输出数据库中的全部字段；如果配置了可选的表级查询规则，则按其中 `fetch.columns` 的顺序输出字段。取数行数受表级 `limit` 和 `app.max_fetch_rows` 限制。
+- 默认输出数据库中的全部字段；如果配置了可选的表级查询规则，则按其中 `fetch.columns` 的顺序输出字段。Fetch 不设置行数上限，返回查询匹配的全部行；如果结果超出工作表可容纳的行数，会在写入前报错，不会截断结果。
 - 本次结果之后会插入两行空白分隔行，再接到原有内容；原有数据行和下方其他表格块只是整体下移，不会被删除。重复 Fetch 会继续保留之前的结果。
 - **空白分隔行会结束当前数据区。** `Insert`、`Delete` 和 `InsertAll` 只读取从 `Comment` 下方开始、A 列序号连续为数字的那一段，不会越过空白行把下方旧数据一并写入。如果想让旧行重新成为当前数据，需要删除中间的空白分隔行，并保证各数据行 A 列的数字序号连续。
 - 查询没有结果时，仍会刷新表头元信息，但不插入数据行，并提示 `The query returned no results.`。

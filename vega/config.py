@@ -118,7 +118,6 @@ class FetchDefinition:
     column_ids: tuple[str, ...]
     filters: tuple[FilterCondition, ...] = ()
     order_by: tuple[OrderBy, ...] = ()
-    limit: int | None = None
 
 
 @dataclass(frozen=True)
@@ -230,9 +229,8 @@ class StyleSettings:
 
 @dataclass(frozen=True)
 class AppSettings:
-    """Application-wide safety limits and styling."""
+    """Application-wide Fetch styling."""
 
-    max_fetch_rows: int = 10000
     style: StyleSettings = field(default_factory=StyleSettings)
 
 
@@ -298,6 +296,18 @@ def _require_list(value: Any, location: str) -> list[Any]:
     return value
 
 
+def _require_int(
+    value: Any, location: str, *, minimum: int | None = None, maximum: int | None = None
+) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ConfigError(f'{location} must be an integer.')
+    if minimum is not None and value < minimum:
+        raise ConfigError(f'{location} must be at least {minimum}.')
+    if maximum is not None and value > maximum:
+        raise ConfigError(f'{location} must be at most {maximum}.')
+    return value
+
+
 def _require_string(value: Any, location: str, *, allow_empty: bool = False) -> str:
     if not isinstance(value, str):
         raise ConfigError(f'{location} must be a string.')
@@ -309,18 +319,6 @@ def _require_string(value: Any, location: str, *, allow_empty: bool = False) -> 
 def _require_bool(value: Any, location: str) -> bool:
     if not isinstance(value, bool):
         raise ConfigError(f'{location} must be true or false.')
-    return value
-
-
-def _require_int(
-    value: Any, location: str, *, minimum: int | None = None, maximum: int | None = None
-) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise ConfigError(f'{location} must be an integer.')
-    if minimum is not None and value < minimum:
-        raise ConfigError(f'{location} must be at least {minimum}.')
-    if maximum is not None and value > maximum:
-        raise ConfigError(f'{location} must be at most {maximum}.')
     return value
 
 
@@ -750,15 +748,10 @@ def _load_fetch(
     order_by = _load_order_by(raw.get("order_by"), f"{location}.order_by")
     _validate_filter_fields(filters, order_by, columns_by_field, location)
 
-    limit: int | None = None
-    if raw.get("limit") is not None:
-        limit = _require_int(raw["limit"], f"{location}.limit", minimum=0)
-
     return FetchDefinition(
         column_ids=output_ids,
         filters=filters,
         order_by=order_by,
-        limit=limit,
     )
 
 
@@ -950,11 +943,8 @@ def _load_app(raw_value: Any) -> AppSettings:
         raw: Mapping[str, Any] = {}
     else:
         raw = _require_mapping(raw_value, "app")
-    max_fetch_rows = _require_int(
-        raw.get("max_fetch_rows", 10000), "app.max_fetch_rows", minimum=1
-    )
     style = _load_style(raw.get("style"), "app.style")
-    return AppSettings(max_fetch_rows=max_fetch_rows, style=style)
+    return AppSettings(style=style)
 
 
 def _parse_config(data: Any, source_path: str | None) -> VegaConfig:
