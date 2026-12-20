@@ -52,7 +52,16 @@ class ResolvedBlock:
 
     def find_column(self, column_id: str) -> BoundColumn | None:
         """Return the bound column for a ColumnID, if the block contains it."""
-        return self._by_column_id.get(column_id)
+        exact = self._by_column_id.get(column_id)
+        if exact is not None or not self.table.identifier_case_insensitive:
+            return exact
+        # Oracle reflected names are commonly uppercase while a hand-written
+        # template or Delete rule may use lowercase. Look through the table's
+        # validated, unambiguous case-insensitive mapping.
+        column = self.table.column_for_id(column_id)
+        if column is None:
+            return None
+        return self._by_column_id.get(column.column_id)
 
     def prepare_row(self, raw_row: RawDataRow) -> PreparedRow:
         """Convert one raw row against all mapped columns."""

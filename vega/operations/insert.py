@@ -41,13 +41,14 @@ def run_insert(context: "OperationContext") -> OperationResult:
         )
 
     # Read-only verification happens before the first row transaction.
-    context.database.ensure_transactional_engine(table)
+    backend = context.backend_for(table)
+    backend.ensure_transactional_engine(table)
     columns = resolved.columns
     inserted = 0
 
     for raw_row in block.data_rows:
         try:
-            prepared = resolved.prepare_row(raw_row)
+            prepared = backend.prepare_row(resolved, raw_row)
         except ValueConversionError as exc:
             return OperationResult(
                 "error",
@@ -62,7 +63,7 @@ def run_insert(context: "OperationContext") -> OperationResult:
 
         try:
             # Each call opens, commits or rolls back its own transaction.
-            context.database.insert_row(table, columns, prepared.values)
+            backend.insert_row(table, columns, prepared.values)
         except DatabaseError as exc:
             return OperationResult(
                 "error",

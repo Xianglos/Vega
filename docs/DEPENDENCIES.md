@@ -10,6 +10,7 @@
 |---|---|---|
 | `SQLAlchemy` | `>=2.0,<3.0` | 数据库引擎/连接池、SQL 标识符引用、文本 SQL 的命名参数绑定、事务边界（`engine.begin()` 一表一事务 / 一行一事务）、inspector 元数据 |
 | `PyMySQL[rsa]` | `>=1.1,<2.0` | 首期 MySQL 驱动。`[rsa]` 会带入 `cryptography`，用于 MySQL 8 `caching_sha2_password` / RSA 认证 |
+| `oracledb` | `>=2.0,<4.0` | Oracle 19c+ 专用后端使用的 python-oracledb 驱动（Thin 模式，不需要 Instant Client）；同时依赖 `cryptography` 和 `typing_extensions`。它是必装 Python 包，但不要求安装 Oracle 服务器 |
 | `xlwings` | `>=0.33,<1.0` | 免费开源核心版：连接正在运行的 Excel、读取当前内存工作表/选区、整行插入、区域级读写与样式。不使用 PRO 功能 |
 | `pywin32` | `>=306`，仅 Windows | xlwings 在 Windows 上的 COM 依赖；也用于 `scripts/python/build_addin.py` 通过 Excel COM 构建 `.xlam` |
 | `openpyxl` | `>=3.1,<4.0` | 需求约定的 `.xlsx` 生态底层依赖，预留给后续文件级扩展；本期 Sheet 读写走运行中 Excel COM，不把它作为 `.xlsx` 替代读取 |
@@ -22,7 +23,7 @@
 | `setuptools` | `>=68` | PEP 517 项目构建后端及 editable 安装；`pyproject.toml` 的 `build-system.requires` |
 | `wheel` | `>=0.43` | 构建 wheel / 离线 editable 安装所需的标准构建工具 |
 
-`PyMySQL[rsa]`、`pandas`、`openpyxl` 会引入传递依赖（例如 `cryptography`、`cffi`、
+`PyMySQL[rsa]`、`oracledb`、`pandas`、`openpyxl` 会引入传递依赖（例如 `cryptography`、`cffi`、
 `pycparser`、`numpy`、`python-dateutil`、`pytz`、`tzdata`、`et_xmlfile`、
 `greenlet`、`typing_extensions`）；由 pip 根据平台与 Python 版本自动解析，无需手工
 逐项安装。具体解析结果随操作系统、Python 版本和发布日期不同。
@@ -38,7 +39,8 @@ requirements 文本清单；安装依赖和构建工具时，pip 与依赖脚本
 | Tcl/Tk（`tkinter`） | Python 官方 Windows 安装包自带。仅用于显示按钮文字严格为 `Confirm` / `Cancel` 的 InsertAll 确认弹窗（Delete 当前直接执行，不弹确认框）。无需 pip 安装；精简版 Python 若缺少 Tcl/Tk，确认类操作会明确报错而不是退化为错误按钮文案 |
 | xlwings Add-in | 由上面的 `xlwings` 包提供，安装包内自带 `xlwings\addin\xlwings.xlam`。安装脚本直接把它复制到用户 `%APPDATA%\Microsoft\Excel\XLSTART\xlwings.xlam`；不要使用 `python -m xlwings`（0.37 没有 `__main__` 模块），也不依赖 `xlwings.exe addin install` 的 Excel COM 连接。Vega 的 VBA 通过 `'xlwings.xlam'!RunPython` 启动 Python，所以它必须启用并配置到正确的 Python 环境 |
 | 构建时 VBIDE 信任访问 | 仅生成 `.xlam` 时需要：Excel Trust Center 中启用 `Trust access to the VBA project object model`。不影响日常运行时的数据库权限 |
-| MySQL 事务存储引擎 | Insert / InsertAll / Delete 需要事务，目标表应使用 InnoDB 等支持事务的引擎。Vega 对 MySQL 会主动查询 `information_schema.TABLES.ENGINE`，不支持事务时拒绝执行 |
+| MySQL 事务存储引擎 | Insert / InsertAll / Delete 需要事务，目标表应使用 InnoDB 等支持事务的引擎。Vega 对 MySQL 会主动查询 `information_schema.TABLES.ENGINE`，不支持事务时拒绝执行。Oracle 表天然支持事务，不做此检查 |
+| Oracle 19c+ 服务 | Oracle 后端通过 `host + port + service_name + 用户名 + 密码` 经 TCP 连接，目标账号需要相应对象的 `SELECT` / `INSERT` / `DELETE` 权限；不需要 TNS、Wallet、DB Link 或 Instant Client。支持范围和不支持类型见 [Oracle 兼容性评估](Oracle兼容性评估.md) |
 
 不需要：xlwings PRO 许可、付费插件、数据库客户端 GUI、Node.js、Java、任何测试框架。
 
@@ -75,7 +77,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\fetch-dependencies.ps1 `
 - Python 本体（直接使用用户环境变量 PATH 中的 `python` 命令；不检查版本、位数、
   Tkinter，不搜索安装目录，不下载/安装 Python）；
 - Microsoft Excel desktop；
-- MySQL 数据库（不检查服务、端口或连接）。
+- MySQL 或 Oracle 数据库（不检查服务、端口或连接）。
 
 脚本只检查以下项目依赖：
 
@@ -148,7 +150,7 @@ Python 命令/路径，用于读取 `pyproject.toml` 的依赖声明和创建 ve
 
 开发环境仍按上面声明的 `project.dependencies` 完整安装。面向最终用户的
 `scripts\package-release.ps1` 生成便携运行时，只复制源码实际导入的依赖闭包：
-`SQLAlchemy`、`PyMySQL[rsa]`（及其 `cryptography`/`cffi`/`pycparser`）、`xlwings`、
+`SQLAlchemy`、`PyMySQL[rsa]`、`oracledb`（及其 `cryptography`/`cffi`/`pycparser`）、`xlwings`、
 `pywin32` 和 `typing-extensions`，并带 CPython 标准库与 Tcl/Tk。`pandas`、`openpyxl`
 及其传递依赖（`numpy`、`python-dateutil`、`pytz`、`tzdata`、`et_xmlfile`）当前不参与
 运行时；`pip`、`setuptools`、`wheel` 也不进入发行包。以后若源码开始导入这些包，应同步

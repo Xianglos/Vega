@@ -12,15 +12,17 @@ from vega.filters import (
 )
 from vega.operations import OperationResult
 from vega.operations.common import load_anchored_table
-from vega.values import convert_column_value, convert_value
 
 if TYPE_CHECKING:
+    from vega.backends.base import DatabaseBackend
     from vega.context import OperationContext
     from vega.operations.common import AnchoredTable
 
 
 def _sheet_condition_filter(
-    anchored: "AnchoredTable", condition: DeleteCondition
+    anchored: "AnchoredTable",
+    condition: DeleteCondition,
+    backend: "DatabaseBackend",
 ) -> SqlFilter:
     """Build the IN filter from every non-empty data row's condition cell."""
     column_id = condition.column_id or ""
@@ -41,7 +43,9 @@ def _sheet_condition_filter(
     converted_values: list[Any] = []
     for raw_row in anchored.block.data_rows:
         raw_value = raw_row.values[bound.index]
-        converted = convert_column_value(raw_value, bound.column, raw_row.excel_row)
+        converted = backend.convert_column_value(
+            raw_value, bound.column, raw_row.excel_row
+        )
         if converted is None:
             raise ValueConversionError(
                 f'Row {raw_row.excel_row}, column "{bound.column.column_id}": '
@@ -63,7 +67,9 @@ def _sheet_condition_filter(
 
 
 def _fixed_condition_filter(
-    anchored: "AnchoredTable", condition: DeleteCondition
+    anchored: "AnchoredTable",
+    condition: DeleteCondition,
+    backend: "DatabaseBackend",
 ) -> SqlFilter:
     """Build one fixed equality/IS NULL filter with a typed parameter value."""
     table = anchored.table
@@ -77,7 +83,7 @@ def _fixed_condition_filter(
     data_type = condition.data_type or column.data_type
     uses_column_rules = data_type == column.data_type
     try:
-        converted = convert_value(
+        converted = backend.convert_value(
             condition.value,
             data_type=data_type,
             column_id=column.column_id,
@@ -85,20 +91,22 @@ def _fixed_condition_filter(
             max_length=column.max_length if uses_column_rules else None,
             precision=column.precision if uses_column_rules else None,
             scale=column.scale if uses_column_rules else None,
+            column=column if uses_column_rules else None,
         )
     except ValueConversionError as exc:
         raise ConfigError(
             f'Invalid fixed delete condition for table ID "{table.id}": {exc}'
         ) from exc
     if converted is None:
-        return SqlFilter(field=field_name, operator="is_null", value=None)
-    return SqlFilter(field=field_name, operator="=", value=converted)
+        return SqlFilter(field=column.field, operator="is_null", value=None)
+    return SqlFilter(field=column.field, operator="=", value=converted)
 
 
 def run_delete(context: "OperationContext") -> OperationResult | None:
     """Execute conditional Delete for the selected B-column table block."""
     anchored = load_anchored_table(context)
     table = anchored.table
+    backend = context.backend_for(table)
     sheet_name = anchored.sheet_name
 
     if not table.delete_conditions:
@@ -111,14 +119,14 @@ def run_delete(context: "OperationContext") -> OperationResult | None:
     for condition in table.delete_conditions:
         if condition.source == "sheet":
             try:
-                filters.append(_sheet_condition_filter(anchored, condition))
+                filters.append(_sheet_condition_filter(anchored, condition, backend))
             except ValueConversionError as exc:
                 raise VegaError(
                     f'Delete condition evaluation failed for table ID "{table.id}" on '
                     f'worksheet "{sheet_name}": {exc}'
                 ) from exc
         elif condition.source == "fixed":
-            filters.append(_fixed_condition_filter(anchored, condition))
+            filters.append(_fixed_condition_filter(anchored, condition, backend))
         else:
             raise ConfigError(
                 f'Unsupported delete condition source "{condition.source}" for table ID "{table.id}".'
@@ -129,8 +137,8 @@ def run_delete(context: "OperationContext") -> OperationResult | None:
         )
 
     # Reject non-transactional MySQL engines before deleting anything.
-    context.database.ensure_transactional_engine(table)
-    expected_rows = context.database.count_matching(table, filters)
+    backend.ensure_transactional_engine(table)
+    expected_rows = backend.count_matching(table, filters)
 
     if expected_rows == 0:
         return OperationResult(
@@ -140,7 +148,7 @@ def run_delete(context: "OperationContext") -> OperationResult | None:
         )
 
     # Delete runs directly without a confirmation dialog.
-    deleted = context.database.delete_matching(table, filters)
+    deleted = backend.delete_matching(table, filters)
     if deleted == 0:
         return OperationResult(
             "info",

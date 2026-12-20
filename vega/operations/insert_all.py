@@ -14,10 +14,11 @@ from vega.errors import (
     ValueConversionError,
     VegaError,
 )
-from vega.mapping import PreparedRow, ResolvedBlock, resolve_block_columns
+from vega.mapping import PreparedRow, ResolvedBlock
 from vega.operations import OperationResult
 
 if TYPE_CHECKING:
+    from vega.backends.base import DatabaseBackend
     from vega.context import OperationContext
 
 
@@ -28,6 +29,7 @@ class _PrecheckedTable:
     resolved: ResolvedBlock
     rows: tuple[PreparedRow, ...]
     existing_rows: int
+    backend: "DatabaseBackend"
 
 
 @dataclass(frozen=True)
@@ -151,7 +153,15 @@ def _precheck_tables(
     sheet_name: str,
 ) -> list[_PrecheckedTable]:
     """Read live schemas, convert every row and verify tables before the confirmation."""
-    pending: list[tuple[TableDefinition, TableBlock, ResolvedBlock, tuple[PreparedRow, ...]]] = []
+    pending: list[
+        tuple[
+            TableDefinition,
+            TableBlock,
+            ResolvedBlock,
+            tuple[PreparedRow, ...],
+            "DatabaseBackend",
+        ]
+    ] = []
     for block in blocks:
         table = context.config.get_table(
             block.table_id, connection_name=context.data_source
@@ -162,8 +172,9 @@ def _precheck_tables(
                 f'(block B{block.anchor_row} on worksheet "{sheet_name}"): no table '
                 "definition is available for this ID. No database changes were made."
             )
+        backend = context.backend_for(table)
         try:
-            table = context.database.load_table_schema(table)
+            table = backend.load_table_schema(table)
         except DatabaseError as exc:
             raise DatabaseError(
                 f'InsertAll pre-check failed for table ID "{table.id}" '
@@ -171,7 +182,7 @@ def _precheck_tables(
                 "No database changes were made."
             ) from exc
         try:
-            resolved = resolve_block_columns(block, table)
+            resolved = backend.resolve_block_columns(block, table)
         except ColumnMappingError as exc:
             raise VegaError(
                 f'InsertAll pre-check failed for table ID "{table.id}" '
@@ -179,22 +190,25 @@ def _precheck_tables(
                 "No database changes were made."
             ) from exc
         try:
-            rows = resolved.prepare_rows()
+            rows = tuple(
+                backend.prepare_row(resolved, raw_row)
+                for raw_row in block.data_rows
+            )
         except ValueConversionError as exc:
             raise VegaError(
                 f'InsertAll pre-check failed for table ID "{table.id}" '
                 f'(block {block.anchor_address} on worksheet "{sheet_name}"): {exc} '
                 "No database changes were made."
             ) from exc
-        pending.append((table, block, resolved, rows))
+        pending.append((table, block, resolved, rows, backend))
 
     # Read-only database checks and counts all happen before the confirmation
     # dialog and before any DELETE or INSERT.
     prechecked: list[_PrecheckedTable] = []
-    for table, block, resolved, rows in pending:
+    for table, block, resolved, rows, backend in pending:
         try:
-            context.database.ensure_transactional_engine(table)
-            existing_rows = context.database.count_rows(table)
+            backend.ensure_transactional_engine(table)
+            existing_rows = backend.count_rows(table)
         except DatabaseError as exc:
             raise DatabaseError(
                 f'InsertAll pre-check failed for table ID "{table.id}" '
@@ -208,6 +222,7 @@ def _precheck_tables(
                 resolved=resolved,
                 rows=rows,
                 existing_rows=existing_rows,
+                backend=backend,
             )
         )
     return prechecked
@@ -218,7 +233,7 @@ def replace_table(
 ) -> _TableOutcome:
     """Internal single-table Replace: one full-table DELETE then per-row INSERTs."""
     try:
-        deleted = context.database.delete_all(item.table)
+        deleted = item.backend.delete_all(item.table)
     except Exception as exc:
         return _TableOutcome(
             table=item.table,
@@ -231,7 +246,7 @@ def replace_table(
     failure: _ReplaceFailure | None = None
     for prepared in item.rows:
         try:
-            context.database.insert_row(
+            item.backend.insert_row(
                 item.table, item.resolved.columns, prepared.values
             )
         except Exception as exc:

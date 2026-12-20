@@ -91,6 +91,16 @@ class ColumnDefinition:
     precision: int | None = None
     scale: int | None = None
     primary_key: bool = False
+    # Optional runtime metadata used by dialect-specific backends. These are
+    # never read from vega.json: reflection fills them for the live table.
+    database_type: str | None = None
+    timezone_mode: str | None = None
+    length_unit: str | None = None
+    timestamp_precision: int | None = None
+    computed: bool = False
+    identity_generation: str | None = None
+    writable: bool = True
+    write_restriction_reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -154,6 +164,10 @@ class TableDefinition:
     table_comment: str | None = None
     delete_conditions: tuple[DeleteCondition, ...] = ()
     confirm_delete: bool = True
+    identifier_case_insensitive: bool = False
+    # Runtime-only information for Oracle default Fetch: columns skipped
+    # because their database types are not supported by Vega.
+    fetch_skipped_columns: tuple[str, ...] = ()
     _columns_by_id: Mapping[str, ColumnDefinition] = field(
         init=False, repr=False, compare=False
     )
@@ -178,11 +192,35 @@ class TableDefinition:
 
     def column_for_id(self, column_id: str) -> ColumnDefinition | None:
         """Return the column definition for a ColumnID, if configured."""
-        return self._columns_by_id.get(column_id)
+        return self._lookup_column(column_id, self._columns_by_id, "ColumnID")
 
     def column_for_field(self, field_name: str) -> ColumnDefinition | None:
         """Return the column definition for a database field, if configured."""
-        return self._columns_by_field.get(field_name)
+        return self._lookup_column(field_name, self._columns_by_field, "field")
+
+    def _lookup_column(
+        self,
+        value: str,
+        mapping: Mapping[str, ColumnDefinition],
+        label: str,
+    ) -> ColumnDefinition | None:
+        exact = mapping.get(value)
+        if exact is not None or not self.identifier_case_insensitive:
+            return exact
+        matches = [
+            column
+            for key, column in mapping.items()
+            if key.casefold() == value.casefold()
+        ]
+        if len(matches) == 1:
+            return matches[0]
+        if len(matches) > 1:
+            names = ", ".join(sorted(column.column_id for column in matches))
+            raise ConfigError(
+                f'{label} "{value}" for table ID "{self.id}" is ambiguous in Oracle: '
+                f"it matches multiple case-sensitive columns: {names}."
+            )
+        return None
 
     def output_columns(self) -> tuple[ColumnDefinition, ...]:
         """Return Fetch output columns; an empty selection means all live columns."""
@@ -200,8 +238,8 @@ class TableDefinition:
 
 
 @dataclass(frozen=True)
-class ConnectionDefinition:
-    """One named SQLAlchemy database connection."""
+class MySQLConnectionDefinition:
+    """One named MySQL connection (the existing MySQL backend's config form)."""
 
     name: str
     url: URL
@@ -209,9 +247,41 @@ class ConnectionDefinition:
     pool_recycle: int = 1800
     echo: bool = False
 
+    @property
+    def driver(self) -> str:
+        return "mysql+pymysql"
+
     def to_url(self) -> URL:
         """Return the SQLAlchemy URL; secrets stay in this object, not in logs."""
         return self.url
+
+
+@dataclass(frozen=True)
+class OracleConnectionDefinition:
+    """One named Oracle connection kept as structured fields.
+
+    Keeping the password outside the URL avoids URL-encoding issues and avoids
+    putting a secret in a string that might later be logged by an error.
+    """
+
+    name: str
+    host: str
+    port: int
+    service_name: str
+    user: str | None
+    password: str | None
+    pool_pre_ping: bool = True
+    pool_recycle: int = 1800
+    echo: bool = False
+
+    @property
+    def driver(self) -> str:
+        return "oracle+oracledb"
+
+
+# A type alias, not a third connection form. Use isinstance with one of the two
+# concrete classes above when dispatch decisions are made.
+ConnectionDefinition = MySQLConnectionDefinition | OracleConnectionDefinition
 
 
 @dataclass(frozen=True)
@@ -411,6 +481,24 @@ def _ensure_mysql_charset(url: URL, location: str) -> URL:
     return url
 
 
+_MYSQL_DRIVER = "mysql+pymysql"
+_ORACLE_DRIVER = "oracle+oracledb"
+_COMMON_CONNECTION_FIELDS = frozenset(
+    {"driver", "pool_pre_ping", "pool_recycle", "echo"}
+)
+
+
+def _reject_unknown_fields(
+    raw: Mapping[str, Any], allowed: frozenset[str], location: str, backend: str
+) -> None:
+    unknown = sorted(str(key) for key in raw if key not in allowed)
+    if unknown:
+        raise ConfigError(
+            f'{location} contains field(s) not supported by the {backend} connection '
+            f"form: {', '.join(unknown)}."
+        )
+
+
 def _load_connection(name: str, raw_value: Any) -> ConnectionDefinition:
     location = f"connections.{name}"
     if not isinstance(name, str) or not name.strip():
@@ -424,7 +512,88 @@ def _load_connection(name: str, raw_value: Any) -> ConnectionDefinition:
     pool_recycle = _require_int(pool_recycle_raw, f"{location}.pool_recycle", minimum=-1)
     echo = _optional_bool(raw, "echo", location, False)
 
+    raw_driver = raw.get("driver")
+    if raw_driver is None:
+        if "service_name" in raw:
+            raise ConfigError(
+                f'{location}.driver must be "{_ORACLE_DRIVER}" for an Oracle connection.'
+            )
+        # MySQL structured connections and URLs from older configs keep working
+        # without an explicit driver. Oracle always requires its driver value.
+        driver = _MYSQL_DRIVER
+    else:
+        driver = _require_string(raw_driver, f"{location}.driver").strip()
+        if driver not in (_MYSQL_DRIVER, _ORACLE_DRIVER):
+            raise ConfigError(
+                f'{location}.driver must be "{_MYSQL_DRIVER}" or "{_ORACLE_DRIVER}", '
+                f'not "{driver}".'
+            )
+
+    if driver == _ORACLE_DRIVER:
+        allowed = _COMMON_CONNECTION_FIELDS | frozenset(
+            {"host", "port", "service_name", "user", "username", "password"}
+        )
+        _reject_unknown_fields(raw, allowed, location, "Oracle")
+        host = _require_string(
+            _required_key(raw, "host", location), f"{location}.host"
+        )
+        service_name = _require_string(
+            _required_key(raw, "service_name", location), f"{location}.service_name"
+        )
+        port_raw = raw.get("port")
+        if port_raw is None:
+            port_raw = 1521
+        port = _require_int(
+            port_raw, f"{location}.port", minimum=1, maximum=65535
+        )
+        username_raw = raw.get("user", raw.get("username"))
+        user: str | None = None
+        if username_raw is not None:
+            user = _require_string(username_raw, f"{location}.user", allow_empty=True)
+        password_raw = raw.get("password")
+        password: str | None = None
+        if password_raw is not None:
+            password = _require_string(
+                password_raw, f"{location}.password", allow_empty=True
+            )
+        return OracleConnectionDefinition(
+            name=name,
+            host=host,
+            port=port,
+            service_name=service_name,
+            user=user,
+            password=password,
+            pool_pre_ping=pool_pre_ping,
+            pool_recycle=pool_recycle,
+            echo=echo,
+        )
+
+    allowed = _COMMON_CONNECTION_FIELDS | frozenset(
+        {
+            "url",
+            "host",
+            "port",
+            "database",
+            "user",
+            "username",
+            "password",
+            "charset",
+            "query",
+        }
+    )
+    _reject_unknown_fields(raw, allowed, location, "MySQL")
+
     if raw.get("url") is not None:
+        mixed = sorted(
+            key
+            for key in ("host", "port", "database", "user", "username", "password", "charset", "query")
+            if key in raw
+        )
+        if mixed:
+            raise ConfigError(
+                f"{location} must not mix url with structured connection fields: "
+                f"{', '.join(mixed)}."
+            )
         url_text = _require_string(raw["url"], f"{location}.url")
         try:
             url = make_url(url_text)
@@ -432,11 +601,13 @@ def _load_connection(name: str, raw_value: Any) -> ConnectionDefinition:
             raise ConfigError(
                 f'{location}.url is not a valid SQLAlchemy database URL: {exc}'
             ) from exc
+        if url.drivername.lower() != _MYSQL_DRIVER:
+            raise ConfigError(
+                f'{location}.url must use driver "{_MYSQL_DRIVER}"; Oracle URLs belong '
+                "to the Oracle connection form with driver oracle+oracledb."
+            )
         url = _ensure_mysql_charset(url, f"{location}.url")
     else:
-        driver = _optional_string(raw, "driver", location, "mysql+pymysql")
-        if driver is None or not driver.strip():
-            raise ConfigError(f'{location}.driver must not be empty.')
         host = _require_string(
             _required_key(raw, "host", location), f"{location}.host"
         )
@@ -444,17 +615,23 @@ def _load_connection(name: str, raw_value: Any) -> ConnectionDefinition:
             _required_key(raw, "database", location), f"{location}.database"
         )
         port_raw = raw.get("port")
-        port: int | None = None
-        if port_raw is not None:
-            port = _require_int(port_raw, f"{location}.port", minimum=1, maximum=65535)
+        if port_raw is None:
+            port_raw = 3306
+        port = _require_int(
+            port_raw, f"{location}.port", minimum=1, maximum=65535
+        )
         username_raw = raw.get("user", raw.get("username"))
         username: str | None = None
         if username_raw is not None:
-            username = _require_string(username_raw, f"{location}.user", allow_empty=True)
+            username = _require_string(
+                username_raw, f"{location}.user", allow_empty=True
+            )
         password_raw = raw.get("password")
         password: str | None = None
         if password_raw is not None:
-            password = _require_string(password_raw, f"{location}.password", allow_empty=True)
+            password = _require_string(
+                password_raw, f"{location}.password", allow_empty=True
+            )
 
         query: dict[str, str] = {}
         raw_query = raw.get("query")
@@ -465,18 +642,16 @@ def _load_connection(name: str, raw_value: Any) -> ConnectionDefinition:
                     raise ConfigError(f'{location}.query.{key} must be a string.')
                 query[str(key)] = value
 
-        is_mysql = driver.lower().startswith(("mysql", "mariadb"))
-        if is_mysql:
-            charset = raw.get("charset", "utf8mb4")
-            if not isinstance(charset, str) or charset.lower() != "utf8mb4":
-                raise ConfigError(
-                    f'{location}.charset must be "utf8mb4" so that Unicode text is preserved.'
-                )
-            query["charset"] = "utf8mb4"
+        charset = raw.get("charset", "utf8mb4")
+        if not isinstance(charset, str) or charset.lower() != "utf8mb4":
+            raise ConfigError(
+                f'{location}.charset must be "utf8mb4" so that Unicode text is preserved.'
+            )
+        query["charset"] = "utf8mb4"
 
         try:
             url = URL.create(
-                drivername=driver,
+                drivername=_MYSQL_DRIVER,
                 username=username,
                 password=password,
                 host=host,
@@ -489,7 +664,7 @@ def _load_connection(name: str, raw_value: Any) -> ConnectionDefinition:
                 f'{location} could not be converted to a database URL: {exc}'
             ) from exc
 
-    return ConnectionDefinition(
+    return MySQLConnectionDefinition(
         name=name,
         url=url,
         pool_pre_ping=pool_pre_ping,

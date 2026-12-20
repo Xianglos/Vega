@@ -58,7 +58,7 @@ DEFAULT_OUTPUT_DIR = PROJECT_ROOT / "dist"
 # time. pandas and openpyxl are deliberately not runtime roots: the current
 # code uses neither for its Excel I/O. openpyxl is only a fallback used while
 # building the add-in; pandas is currently unused.
-RUNTIME_ROOT_DISTRIBUTIONS = ("SQLAlchemy", "PyMySQL", "xlwings", "pywin32")
+RUNTIME_ROOT_DISTRIBUTIONS = ("SQLAlchemy", "PyMySQL", "oracledb", "xlwings", "pywin32")
 
 _STDLIB_EXCLUDED_DIRS = {
     "site-packages",
@@ -83,7 +83,7 @@ param(
 #
 # It copies the prebuilt add-ins into the Excel XLSTART directory, points the
 # xlwings add-in at the bundled runtime, and creates the initial Vega config.
-# It does not install Python, Excel, MySQL, pip packages, or build any files.
+# It does not install Python, Excel, a database, pip packages, or build any files.
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
@@ -139,7 +139,7 @@ try {
     $backupRoot = Join-Path $localAppData "Vega\backup"
 
     Write-Host "Checking the bundled Python runtime..."
-    $probeCode = "import pathlib, sys; import sqlalchemy, pymysql, cryptography, xlwings, win32com.client, tkinter; import vega, vega.commands, vega.database, vega.excel_gateway, vega.ui; from vega.operations import delete, fetch, insert, insert_all; from vega.config import DEFAULT_CONFIG_PATH; assert pathlib.Path(vega.__file__).resolve().parent == pathlib.Path.cwd().resolve() / 'vega'; assert DEFAULT_CONFIG_PATH.resolve() == pathlib.Path.cwd().resolve() / 'config' / 'vega.json'; assert (pathlib.Path(xlwings.__file__).resolve().parent / 'addin' / 'xlwings.xlam').is_file(); assert tkinter.Tcl().eval('info patchlevel'); print('Vega runtime check OK: ' + vega.__version__ + ' / Python ' + sys.version.split()[0])"
+    $probeCode = "import pathlib, sys; import sqlalchemy, pymysql, oracledb, cryptography, xlwings, win32com.client, tkinter; import vega, vega.commands, vega.database, vega.backends.oracle, vega.excel_gateway, vega.ui; from vega.operations import delete, fetch, insert, insert_all; from vega.config import DEFAULT_CONFIG_PATH; assert pathlib.Path(vega.__file__).resolve().parent == pathlib.Path.cwd().resolve() / 'vega'; assert DEFAULT_CONFIG_PATH.resolve() == pathlib.Path.cwd().resolve() / 'config' / 'vega.json'; assert (pathlib.Path(xlwings.__file__).resolve().parent / 'addin' / 'xlwings.xlam').is_file(); assert tkinter.Tcl().eval('info patchlevel'); print('Vega runtime check OK: ' + vega.__version__ + ' / Python ' + sys.version.split()[0])"
     $previousLocation = Get-Location
     try {
         Set-Location -LiteralPath $script:Root
@@ -170,7 +170,7 @@ try {
         Write-Host ("  4. Create the initial configuration from the example: " + $script:ConfigPath)
     }
     Write-Host "Existing xlwings.xlam and xlwings.conf in XLSTART will be backed up first."
-    Write-Host "Administrator rights are not required. No Python, Excel, or MySQL installation is performed."
+    Write-Host "Administrator rights are not required. No Python, Excel, or database server installation is performed."
 
     if (Test-Path -LiteralPath $otherXlwings -PathType Leaf) {
         Write-Host ""
@@ -244,7 +244,7 @@ try {
     Write-Host "Vega and its bundled xlwings add-in are installed in Excel's XLSTART folder." -ForegroundColor Green
     Write-Host ""
     Write-Host "Next steps:"
-    Write-Host ("  1. Edit " + $script:ConfigPath + " for your MySQL server and database.")
+    Write-Host ("  1. Edit " + $script:ConfigPath + " for your MySQL or Oracle connection.")
     Write-Host '     If you use the ${VEGA_DB_PASSWORD} placeholder, set that environment variable.'
     Write-Host "  2. Start Excel. If Excel asks about macros or add-ins, allow Vega and xlwings."
     Write-Host "  3. The Vega tab should appear on the ribbon."
@@ -586,8 +586,8 @@ def _run_runtime_probe(package_root: Path) -> str:
     probe = "\n".join(
         [
             "import pathlib, sys",
-            "import sqlalchemy, pymysql, cryptography, xlwings, win32com.client, tkinter",
-            "import vega, vega.commands, vega.data_sources, vega.database, vega.excel_gateway, vega.ui",
+            "import sqlalchemy, pymysql, oracledb, cryptography, xlwings, win32com.client, tkinter",
+            "import vega, vega.commands, vega.data_sources, vega.database, vega.backends.oracle, vega.excel_gateway, vega.ui",
             "from vega.operations import delete, fetch, insert, insert_all",
             "from vega.config import DEFAULT_CONFIG_PATH",
             "root = pathlib.Path.cwd().resolve()",

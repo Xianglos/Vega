@@ -15,7 +15,7 @@ from vega.block_layout import (
 from vega.config import TableDefinition
 from vega.errors import BlockFormatError, ColumnMappingError, TableIdError, VegaError
 from vega.excel_gateway import CellSelection
-from vega.mapping import ResolvedBlock, resolve_block_columns
+from vega.mapping import ResolvedBlock
 
 if TYPE_CHECKING:
     from vega.context import OperationContext
@@ -84,7 +84,7 @@ def _load_live_table_schema(
 ) -> TableDefinition:
     """Read the physical table structure from the database for this operation."""
     try:
-        return context.database.load_table_schema(table)
+        return context.backend_for(table).load_table_schema(table)
     except VegaError as exc:
         raise type(exc)(
             f'Table ID "{table.id}" at {selection.address} on worksheet "{sheet_name}": {exc}'
@@ -107,7 +107,7 @@ def load_anchored_table(context: "OperationContext") -> AnchoredTable:
     table = _load_live_table_schema(context, table, selection, sheet_name)
 
     try:
-        resolved = resolve_block_columns(block, table)
+        resolved = context.backend_for(table).resolve_block_columns(block, table)
     except ColumnMappingError as exc:
         raise ColumnMappingError(
             f'Worksheet "{sheet_name}", table ID "{table.id}", block at {selection.address}: {exc}'

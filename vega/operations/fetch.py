@@ -5,29 +5,29 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from vega.errors import VegaError
-from vega.filters import prepare_filters
 from vega.operations import OperationResult
 from vega.operations.common import load_fetch_target
 
 if TYPE_CHECKING:
+    from vega.backends.base import TableMetadata
     from vega.context import OperationContext
-    from vega.database import TableMetadata
 
 
 def run_fetch(context: "OperationContext") -> OperationResult:
     """Execute Fetch for the selected B-column table block."""
     target = load_fetch_target(context)
     table = target.table
+    backend = context.backend_for(table)
     sheet_name = target.sheet_name
     output_columns = table.output_columns()
 
     metadata_needed = table.table_comment is None or any(
         column.comment is None for column in output_columns
     )
-    filters = prepare_filters(table, table.fetch.filters)
+    filters = backend.prepare_filters(table, table.fetch.filters)
 
     # Both reads finish before apply_fetch performs its first worksheet write.
-    rows = context.database.fetch_rows(
+    rows = backend.fetch_rows(
         table,
         output_columns,
         filters,
@@ -35,7 +35,7 @@ def run_fetch(context: "OperationContext") -> OperationResult:
     )
     metadata: "TableMetadata | None" = None
     if metadata_needed:
-        metadata = context.database.fetch_table_metadata(table)
+        metadata = backend.fetch_table_metadata(table)
 
     table_comment = table.table_comment
     if table_comment is None:
@@ -60,6 +60,7 @@ def run_fetch(context: "OperationContext") -> OperationResult:
             field_comments,
             rows,
             context.config.app.style,
+            all_text=backend.fetch_as_text,
         )
     except VegaError as exc:
         raise type(exc)(
@@ -68,14 +69,23 @@ def run_fetch(context: "OperationContext") -> OperationResult:
         ) from exc
 
     row_count = len(rows)
+    skipped_note = ""
+    if table.fetch_skipped_columns:
+        skipped_note = (
+            " Skipped unsupported column(s): "
+            + ", ".join(table.fetch_skipped_columns)
+            + "."
+        )
     if row_count == 0:
         return OperationResult(
             "info",
             f'Fetch completed for table ID "{table.id}" on worksheet "{sheet_name}". '
-            "The query returned no results. Metadata was refreshed; no data rows were inserted.",
+            "The query returned no results. Metadata was refreshed; no data rows were inserted."
+            + skipped_note,
         )
     return OperationResult(
         "info",
         f'Fetch completed for table ID "{table.id}" on worksheet "{sheet_name}": '
-        f"inserted {row_count} row(s) and refreshed the table metadata.",
+        f"inserted {row_count} row(s) and refreshed the table metadata."
+        + skipped_note,
     )

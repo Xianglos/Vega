@@ -8,13 +8,14 @@ are never concatenated into SQL text.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import Any, Mapping, Sequence
 
 from sqlalchemy import create_engine, inspect, text, types as sqltypes
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
+from vega.backends.base import TableMetadata
 from vega.config import (
     ColumnDefinition,
     DeleteCondition,
@@ -26,15 +27,6 @@ from vega.errors import DatabaseError, UnsafeStorageEngineError
 from vega.filters import SqlFilter
 
 _TRANSACTIONAL_MYSQL_ENGINES = frozenset({"innodb", "ndb", "ndbcluster"})
-
-
-@dataclass(frozen=True)
-class TableMetadata:
-    """Database comments for one physical table."""
-
-    table_comment: str | None
-    column_comments: Mapping[str, str | None]
-
 
 def _error_text(exc: BaseException) -> str:
     """Return a concise driver message without SQL parameters or credentials."""

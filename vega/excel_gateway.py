@@ -238,6 +238,8 @@ class ExcelGateway:
         start_row: int,
         row_count: int,
         columns: Sequence[ColumnDefinition],
+        *,
+        all_text: bool = False,
     ) -> None:
         """Prepare text/date formats before values are written.
 
@@ -250,7 +252,7 @@ class ExcelGateway:
             return
         end_row = start_row + row_count - 1
         for offset, column in enumerate(columns):
-            if column.data_type == "string":
+            if all_text or column.data_type == "string":
                 number_format = "@"
             elif column.data_type in _EXCEL_NUMBER_FORMATS:
                 number_format = _EXCEL_NUMBER_FORMATS[column.data_type]
@@ -455,6 +457,8 @@ class ExcelGateway:
         field_comments: Sequence[str],
         rows: Sequence[Sequence[Any]],
         style: StyleSettings,
+        *,
+        all_text: bool = False,
     ) -> None:
         """Write one Fetch result: metadata refresh and new rows under the header."""
         width = len(output_columns)
@@ -489,18 +493,35 @@ class ExcelGateway:
 
         # Convert every value and validate every row shape before touching Excel.
         excel_rows: list[list[Any]] = []
-        for raw_row in rows:
+        for result_index, raw_row in enumerate(rows, start=1):
             if len(raw_row) != width:
                 raise ExcelInteractionError(
                     f'Vega cannot write Fetch results for block {block.anchor_address}: '
                     "a result row does not match the configured output columns."
                 )
-            excel_rows.append(
-                [
-                    value_for_excel(value, column)
-                    for value, column in zip(raw_row, output_columns)
-                ]
-            )
+            excel_row: list[Any] = []
+            for value, column in zip(raw_row, output_columns):
+                if all_text:
+                    if value is not None and not isinstance(value, str):
+                        raise ExcelInteractionError(
+                            f'Vega cannot write Fetch results for block '
+                            f"{block.anchor_address}: result row {result_index}, "
+                            f'ColumnID "{column.column_id}" was not converted to text '
+                            "by the database backend."
+                        )
+                    converted_value = value
+                else:
+                    converted_value = value_for_excel(value, column)
+                if isinstance(converted_value, str) and len(converted_value) > 32767:
+                    raise ExcelInteractionError(
+                        f'Vega cannot write Fetch results for block '
+                        f"{block.anchor_address}: result row {result_index}, "
+                        f'ColumnID "{column.column_id}" contains '
+                        f"{len(converted_value)} characters, exceeding Excel's "
+                        "32,767-character cell limit. Nothing was written."
+                    )
+                excel_row.append(converted_value)
+            excel_rows.append(excel_row)
         comment_cells = [
             comment if comment != "" else None for comment in field_comments
         ]
@@ -559,7 +580,11 @@ class ExcelGateway:
             # 3. Write all new result rows as one rectangular assignment.
             if row_count > 0:
                 self._set_data_number_formats(
-                    sheet, data_start, row_count, output_columns
+                    sheet,
+                    data_start,
+                    row_count,
+                    output_columns,
+                    all_text=all_text,
                 )
                 sheet.range(
                     (data_start, 2),

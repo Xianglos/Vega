@@ -1,6 +1,8 @@
 # Vega
 
-Vega 是一个 Excel 加载项，用来把当前工作表里的数据表块与 MySQL 数据库连接起来。安装后，Excel 功能区会多出一个 **Vega** 选项卡；不需要先保存工作簿，也不需要打开数据库客户端，就可以在 Excel 里查询、追加、替换和删除数据库记录。**Database** 区域还带有一个 **Data Source** 下拉框，用于在 `vega.json` 的多个数据库连接之间切换。
+Vega 是一个 Excel 加载项，用来把当前工作表里的数据表块与 MySQL 或 Oracle 19c+ 数据库连接起来。安装后，Excel 功能区会多出一个 **Vega** 选项卡；不需要先保存工作簿，也不需要打开数据库客户端，就可以在 Excel 里查询、追加、替换和删除数据库记录。**Database** 区域还带有一个 **Data Source** 下拉框，用于在 `vega.json` 的多个数据库连接之间切换。
+
+MySQL 和 Oracle 是两套独立后端，均在 `vega.json` 的 `connections` 中用 `driver` 选择：MySQL 使用 `mysql+pymysql`，Oracle 使用 `oracle+oracledb`。某个表最终使用哪个连接（表规则的 `connection` 可以覆盖下拉框），就调用哪个后端；同一份配置可以同时包含两种连接，`InsertAll` 也按表逐个分发。Oracle 专用行为见下面的 [Oracle 19c+ 专用后端](#oracle-19c-专用后端)。
 
 四个按钮的分工如下：
 
@@ -21,8 +23,8 @@ Vega 是一个 Excel 加载项，用来把当前工作表里的数据表块与 M
 
 - Windows 和已安装的桌面版 Microsoft Excel；
 - Python 3.10 或更高版本，建议使用带 Tcl/Tk 的官方 Windows 安装包；
-- 一个可连接的 MySQL 数据库，以及目标表的查询、插入、删除权限；
-- 目标表使用 InnoDB 等支持事务的存储引擎。Vega 会拒绝在不支持事务的 MySQL 表上执行写入和删除。
+- 一个可连接的 MySQL 数据库（目标表使用 InnoDB 等支持事务的存储引擎），或者一个可连接的 Oracle 19c+ 数据库；以及目标表的查询、插入、删除权限。Oracle 按“主机 + 端口 + service_name + 用户名 + 密码”通过 python-oracledb Thin 模式接入，不需要 Instant Client；TNS、SID、Wallet 和同义词反射不在本期支持范围。
+- Vega 会拒绝在不支持事务的 MySQL 表上执行写入和删除；Oracle 表不需要这项 MySQL 存储引擎检查。
 
 使用时不需要付费版 xlwings PRO。
 
@@ -42,7 +44,7 @@ Vega 是一个 Excel 加载项，用来把当前工作表里的数据表块与 M
 powershell -ExecutionPolicy Bypass -File .\scripts\install-dependencies.ps1
 ```
 
-脚本先检查缺少哪些组件，列出安装计划，只有输入 `YES` 或 `y` 后才会开始安装。它会建立项目使用的 `.venv` 环境、安装 Vega 及其依赖，并准备 xlwings 的 Excel 加载项。它不会替你安装 Python、Excel 或 MySQL。
+脚本先检查缺少哪些组件，列出安装计划，只有输入 `YES` 或 `y` 后才会开始安装。它会建立项目使用的 `.venv` 环境、安装 Vega 及其依赖，并准备 xlwings 的 Excel 加载项。它不会替你安装 Python、Excel 或数据库服务器。
 
 ### 2. 生成 Vega 加载项
 
@@ -132,6 +134,28 @@ setx VEGA_DB_PASSWORD "你的数据库密码"
 - `password` 可以写成 `${环境变量名}`，由 Vega 在运行时读取；
 - `charset` 必须保持为 `utf8mb4`，这样中文、日文和其他 Unicode 字符不会乱码。
 
+Oracle 连接使用另一种形式：把 `driver` 设为 `oracle+oracledb`，用 `service_name` 代替 `database`，端口省略时默认 1521。Oracle 连接不接受 MySQL 的 `database`、`charset` 或 `url` 字段，两种形式混用会在加载配置时明确报错；`password` 同样支持 `${环境变量名}` 展开：
+
+```json
+{
+  "connections": {
+    "oracle_main": {
+      "driver": "oracle+oracledb",
+      "host": "127.0.0.1",
+      "port": 1521,
+      "service_name": "ORCLPDB1",
+      "user": "VEGA_USER",
+      "password": "${VEGA_ORACLE_PASSWORD}",
+      "pool_pre_ping": true,
+      "pool_recycle": 1800,
+      "echo": false
+    }
+  }
+}
+```
+
+`service_name` 与表所属的 schema/owner 是两个概念：前者属于连接配置，后者仍由表规则的 `schema` 或 `schema.table` 指定。Oracle 连接池设置 `pool_pre_ping`、`pool_recycle`、`echo` 与 MySQL 同名同义。`config\vega.example.json` 同时展示了 MySQL 和 Oracle 两种连接；不需要的连接可以删除。`oracledb` 是必装 Python 依赖，但只有实际选择或配置使用 Oracle 连接时才会尝试连接 Oracle。
+
 `config\vega.example.json` 还展示了连接池和 Fetch 配色。若不需要 Fetch 应用表头配色和边框等主要样式，可以把 `app.style.enabled` 设为 `false`。
 
 ### 切换数据源
@@ -147,7 +171,7 @@ setx VEGA_DB_PASSWORD "你的数据库密码"
 
 Excel 的 B 列填写的是**表 ID**。没有额外的表级规则时，表 ID 就是数据库中的物理表名，Vega 在 **Data Source** 下拉框当前选择的数据源中查找它。例如当前选择 `reporting`，在 B 列填写 `orders`，Vega 就读取 `reporting` 连接中的 `orders` 表，并根据数据库返回的真实字段读写。
 
-因此，使用 `Fetch`、`Insert` 和 `InsertAll` 不需要在配置文件中声明任何表或字段。`ColumnID` 必须与数据库字段名完全一致；数据库中的字段改名后，也要同步修改 Excel 第 2 行。
+因此，使用 `Fetch`、`Insert` 和 `InsertAll` 不需要在配置文件中声明任何表或字段。MySQL 后端的 `ColumnID` 必须与数据库字段名完全一致；Oracle 后端优先匹配真实字典名称，并接受不区分大小写的唯一匹配（仅大小写不同的多个列会报告歧义）。数据库中的字段改名后，也要同步修改 Excel 第 2 行。
 
 ### 可选：表级查询与删除规则
 
@@ -247,10 +271,23 @@ Excel 的 B 列填写的是**表 ID**。没有额外的表级规则时，表 ID 
 
 ## 数据与提示
 
-- 支持中文、日文等 Unicode 数据、表 ID、ColumnID 和注释；MySQL 连接强制使用 `utf8mb4`。
+- 支持中文、日文等 Unicode 数据、表 ID、ColumnID 和注释；MySQL 连接强制使用 `utf8mb4`，Oracle 数据库字符集建议使用 `AL32UTF8`。
 - Excel 的公式会按计算结果读取，公式本身不会写入数据库。
 - 界面上的按钮、确认框、状态和错误信息都是英文，这是正常设计；错误信息通常会包含操作名、表 ID、工作表、Excel 行号、ColumnID 和失败原因。
 - `Insert` 遇到失败行会保留此前成功提交的行；`InsertAll` 遇到失败还会保留已完成的整表删除和此前成功的表。出现这类错误时，不要仅凭“重新执行一次”来修复数据，应先查看提示并核对数据库。
+
+### Oracle 19c+ 专用后端
+
+Oracle 连接固定使用 `driver: "oracle+oracledb"`，通过 python-oracledb **Thin 模式**连接 `host:port/service_name`；不需要安装 Oracle Instant Client、设置 TNS 或 Wallet。Oracle 账号需要目标对象的 `SELECT`，写入需要 `INSERT`，`Delete`/`InsertAll` 需要 `DELETE`；跨 owner 访问时填写 `tables.<id>.schema` 或 `table: "OWNER.TABLE"`，并授予直接对象权限（本期不通过 synonym 反射对象，不支持 DB Link）。
+
+- **Fetch 全部用文本单元格。** Oracle 的数据值先由后端转为规范文本，并在赋值前把数据区域设为 Excel 文本格式 `@`；A 列序号仍是数字。因此 `NUMBER` 可保留 38 位以内的精度，不会因 Excel 的 15 位数值精度而丢失；文本数字不能直接用于 `SUM` 或数值排序，这是预期取舍。以 `=`、`+`、`-`、`@` 开头的数据库文本按文本写入，不会被当作公式。超过 Excel 单格 32767 字符的 `CLOB`/`NCLOB` 会在写表前报错，不会截断。
+- **数值格式。** `NUMBER(10,2)` 这类带正 scale 的列按定义保留小数位（例如 `12.50`）；未约束的 `NUMBER` 和负 scale 写规范定点十进制文本，不使用科学计数法；整数写十进制整数；浮点写有限浮点文本，拒绝 `NaN`/`Infinity`。写回时直接解析为 `int` 或 `Decimal` 并做 precision/scale 校验，再绑定到 Oracle，不经过浮点数中转；带千分位、非有限数或超出列范围的值会在写库前报错。
+- **日期与时间。** Oracle `DATE` 保留时分秒，写成 `YYYY-MM-DD HH:MM:SS`；`DATE` 列的输入不接受非零微秒，以免静默截断。`TIMESTAMP` 写成 `YYYY-MM-DD HH:MM:SS.ffffff`。普通 `DATE`/`TIMESTAMP` 输入除了 ISO 文本和 Excel 原生日期外，也接受 `YYYY/MM/DD`、`YYYY.MM.DD`（可带时间）的文本；为避免日月歧义，不接受 `DD/MM/YYYY`。`TIMESTAMP WITH TIME ZONE` 保留 offset，写入必须是带时区的值；`TIMESTAMP WITH LOCAL TIME ZONE` 使用 UTC 会话时区并展示为 UTC。Python 只有微秒精度，超过 6 位的小数秒输入会被拒绝，`TIMESTAMP(7–9)` 的第 7–9 位不在本版本保留。
+- **字符串与空值。** 按 Oracle 字典中的 `CHAR_USED` 分别按字符数或 UTF-8 字节数校验 `VARCHAR2`/`CHAR` 等长度（数据库字符集建议 `AL32UTF8`）；`CHAR` 的尾随空格、前导零、换行和原文都原样保留。空单元格按 `NULL`，Oracle 的 `''` 也是 `NULL`；`NOT NULL` 列遇到空单元格仍会报错，空文本不会变成非空字符串。
+- **对象、列和列名。** `ColumnID` 默认使用 Oracle 反射到的真实大小写名称（未加引号创建时通常为全大写）；手工模板写小写也可唯一匹配。带引号、仅大小写不同的多个列会在模糊匹配时报歧义。虚拟/计算列、`GENERATED ALWAYS AS IDENTITY` 列可以 Fetch 输出，但不能显式 Insert/InsertAll；需从表格块的 `ColumnID` 行移除后重试，或改用可写列 / `GENERATED BY DEFAULT`。同义词只检测并给出错误，请改为真实 `schema.table`。
+- **类型限制。** 首期支持 `NUMBER`、`FLOAT/REAL/BINARY_FLOAT/BINARY_DOUBLE`、`DATE`、`TIMESTAMP`（含 TZ）、`VARCHAR2/NVARCHAR2/CHAR/NCHAR/CLOB/NCLOB/LONG`、原生 `JSON`、23ai 原生 `BOOLEAN`。`BLOB`、`RAW`、`ROWID/UROWID`、`BFILE`、`INTERVAL`、`VECTOR`、`XMLTYPE` 等不支持：未配置 `fetch.columns` 时，Fetch 默认输出全部**受支持**列，并在状态栏列出跳过的列；如果显式 `fetch.columns` 里包含不支持列或 Insert 碰到该列，则明确报错。19c 的 `NUMBER(1)` 仍按整数，不自动当作布尔；`CLOB` 长度超过 Excel 上限时不会静默截断。
+- **比较与运行。** Oracle 后端使用 Oracle 自己的比较/排序语义，并在连接时固定 `NLS_COMP=BINARY`、`NLS_SORT=BINARY` 及 `TIME_ZONE='+00:00'`；`LIKE` 不额外添加 `ESCAPE` 子句。Fetch 不设行数上限，大表会一次性读入内存后再写 Excel，请只对可控大小的结果集使用。工作表条件生成的 `IN`/`NOT IN` 超过 Oracle 1000 项上限时会在执行前明确报错，暂不自动分段。
+- **事务与混用。** Insert 每行一个事务；InsertAll 对每张表先提交整表删除、再逐行提交插入；Delete 的匹配删除在一个事务中完成。Oracle 不做 MySQL 的存储引擎检查。同一工作表内的多个表规则可以分别指向 MySQL 和 Oracle，`InsertAll` 按每张表的最终连接分发；表规则里的 `connection` 始终优先于工具栏 Data Source。
 
 ## 常见问题
 
@@ -273,7 +310,7 @@ xlwings 加载项使用的 Python 解释器必须指向本项目的 `.venv\Scrip
 确认对话框需要 Python 的 `tkinter`。请换用带 Tcl/Tk 的官方 Windows Python 构建并重新准备运行环境；确认框出现之前不会执行任何数据库写入或删除。
 
 **提示目标表不是事务表。**  
-将 MySQL 表改为 InnoDB 等支持事务的引擎。Vega 在写入或删除前会检查存储引擎，不支持事务就拒绝执行。
+这是 MySQL 专用检查：将 MySQL 表改为 InnoDB 等支持事务的引擎。Oracle 后端不做这项检查。
 
 **操作前需要先保存 Excel 吗？**  
 不需要。Vega 读取和修改的是当前打开工作表中尚未保存的最新内容；但关闭工作簿时是否保存 Excel 的改动，仍由你决定。数据库中的删除和写入不能通过关闭工作簿撤销。

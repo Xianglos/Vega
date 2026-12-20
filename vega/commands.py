@@ -27,7 +27,7 @@ def _execute(
     source_index: int | None = None,
 ) -> None:
     ui = ExcelUI()
-    database = None
+    backends = None
     try:
         # Imports are local so a missing dependency or configuration problem can
         # still be reported to the user through the UI instead of crashing the
@@ -35,17 +35,17 @@ def _execute(
         from vega.config import load_config
         from vega.context import OperationContext
         from vega.data_sources import select_connection
-        from vega.database import DatabaseService
+        from vega.backends.registry import BackendRegistry
         from vega.excel_gateway import ExcelGateway
 
         config = load_config()
         data_source = select_connection(config, source_index)
-        database = DatabaseService(config)
+        backends = BackendRegistry(config)
         excel = ExcelGateway()
         excel.clear_status()
         context = OperationContext(
             config=config,
-            database=database,
+            backends=backends,
             excel=excel,
             ui=ui,
             data_source=data_source,
@@ -81,8 +81,8 @@ def _execute(
             title=f"Vega - {operation_name}",
         )
     finally:
-        if database is not None:
-            database.dispose()
+        if backends is not None:
+            backends.dispose()
 
 
 def refresh_data_sources() -> None:
